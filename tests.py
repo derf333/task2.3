@@ -1,259 +1,229 @@
 import unittest
+import numpy as np
 import random
-from energy_classes import EnergySpectrum, ParticleSimulator
+from energy_classes import ParticleSource, GaussianSpectrum
 
-
-class TestEnergySpectrum(unittest.TestCase):
-    """Тесты для класса EnergySpectrum"""
+class TestParticleSource(unittest.TestCase):
+    """Тесты для класса ParticleSource"""
     
-    def test_valid_initialization(self):
+    def test_initialization_valid(self):
         """Тест корректной инициализации"""
         energies = [1.0, 2.0, 3.0]
-        probabilities = [0.2, 0.5, 0.3]
+        probabilities = [0.2, 0.3, 0.5]
         
-        spectrum = EnergySpectrum(energies, probabilities)
+        source = ParticleSource(energies, probabilities)
         
-        self.assertEqual(len(spectrum), 3)
-        self.assertEqual(spectrum.get_energies(), energies)
-        self.assertEqual(spectrum.get_probabilities(), probabilities)
-        self.assertEqual(spectrum.get_group_numbers(), [1, 2, 3])
-        
-        # Проверка накопленных вероятностей
-        cum_probs = spectrum.get_cumulative_probabilities()
-        expected_cum = [0.2, 0.7, 1.0]
-        for i, (cp, exp) in enumerate(zip(cum_probs, expected_cum)):
-            self.assertAlmostEqual(cp, exp, places=10)
+        np.testing.assert_array_equal(source.energies, energies)
+        np.testing.assert_array_almost_equal(source.probabilities, probabilities)
+        np.testing.assert_array_almost_equal(source.cumulative_probabilities, [0.2, 0.5, 1.0])
     
-    def test_invalid_probability_sum(self):
-        """Тест на ошибку при сумме вероятностей != 1"""
+    def test_initialization_invalid_probabilities_sum(self):
+        """Тест инициализации с некорректной суммой вероятностей"""
         energies = [1.0, 2.0, 3.0]
-        probabilities = [0.2, 0.5, 0.4]  # Сумма = 1.1
+        probabilities = [0.2, 0.3, 0.4]  # сумма = 0.9
         
-        with self.assertRaises(ValueError):
-            EnergySpectrum(energies, probabilities)
+        with self.assertRaises(ValueError) as context:
+            ParticleSource(energies, probabilities)
+        
+        self.assertTrue("Сумма вероятностей должна быть равна 1" in str(context.exception))
     
-    def test_mismatched_lengths(self):
-        """Тест на ошибку при разной длине списков"""
+    def test_initialization_mismatched_lengths(self):
+        """Тест инициализации с несовпадающими длинами массивов"""
+        energies = [1.0, 2.0, 3.0]
+        probabilities = [0.2, 0.3]  # меньше элементов
+        
+        with self.assertRaises(ValueError) as context:
+            ParticleSource(energies, probabilities)
+        
+        self.assertTrue("Количество энергий должно соответствовать" in str(context.exception))
+    
+    def test_generate_particles(self):
+        """Тест генерации частиц"""
         energies = [1.0, 2.0]
-        probabilities = [0.5, 0.3, 0.2]
+        probabilities = [0.3, 0.7]
+        source = ParticleSource(energies, probabilities)
         
-        with self.assertRaises(ValueError):
-            EnergySpectrum(energies, probabilities)
-    
-    def test_negative_probability(self):
-        """Тест на ошибку при отрицательной вероятности"""
-        energies = [1.0, 2.0]
-        probabilities = [-0.1, 1.1]
-        
-        with self.assertRaises(ValueError):
-            EnergySpectrum(energies, probabilities)
-    
-    def test_get_energy_by_random(self):
-        """Тест определения энергии по случайному числу"""
-        energies = [10.0, 20.0, 30.0]
-        probabilities = [0.3, 0.4, 0.3]
-        spectrum = EnergySpectrum(energies, probabilities)
-        
-        # Проверка граничных значений
-        energy, group = spectrum.get_energy_by_random(0.0)
-        self.assertEqual(energy, 10.0)
-        self.assertEqual(group, 1)
-        
-        energy, group = spectrum.get_energy_by_random(0.299)
-        self.assertEqual(energy, 10.0)
-        self.assertEqual(group, 1)
-        
-        energy, group = spectrum.get_energy_by_random(0.3)
-        self.assertEqual(energy, 20.0)
-        self.assertEqual(group, 2)
-        
-        energy, group = spectrum.get_energy_by_random(0.7)
-        self.assertEqual(energy, 30.0)
-        self.assertEqual(group, 3)
-        
-        energy, group = spectrum.get_energy_by_random(1.0)
-        self.assertEqual(energy, 30.0)
-        self.assertEqual(group, 3)
-    
-    def test_invalid_random_value(self):
-        """Тест на ошибку при некорректном случайном числе"""
-        energies = [1.0, 2.0]
-        probabilities = [0.5, 0.5]
-        spectrum = EnergySpectrum(energies, probabilities)
-        
-        with self.assertRaises(ValueError):
-            spectrum.get_energy_by_random(-0.1)
-        
-        with self.assertRaises(ValueError):
-            spectrum.get_energy_by_random(1.1)
-
-
-class TestParticleSimulator(unittest.TestCase):
-    """Тесты для класса ParticleSimulator"""
-    
-    def setUp(self):
-        """Подготовка к тестам"""
-        self.energies = [1.0, 2.0, 3.0]
-        self.probabilities = [0.2, 0.5, 0.3]
-        self.spectrum = EnergySpectrum(self.energies, self.probabilities)
-        self.simulator = ParticleSimulator(self.spectrum)
-    
-    def test_initialization(self):
-        """Тест инициализации симулятора"""
-        self.assertEqual(self.simulator.spectrum, self.spectrum)
-        self.assertEqual(self.simulator.counts, {1: 0, 2: 0, 3: 0})
-    
-    def test_reset(self):
-        """Тест сброса счетчиков"""
-        self.simulator.simulate_particle()
-        self.assertTrue(sum(self.simulator.counts.values()) > 0)
-        
-        self.simulator.reset()
-        self.assertEqual(self.simulator.counts, {1: 0, 2: 0, 3: 0})
-        self.assertEqual(self.simulator.energies_count, {})
-    
-    def test_simulate_particle(self):
-        """Тест моделирования одной частицы"""
-        # Фиксируем random для предсказуемости
+        # Фиксируем seed для воспроизводимости
         random.seed(42)
         
-        energy, group = self.simulator.simulate_particle()
+        generated, counts = source.generate_particles(1000)
         
-        # Проверяем, что частица добавилась в счетчик
-        self.assertEqual(self.simulator.counts[group], 1)
-        self.assertEqual(self.simulator.energies_count[energy], 1)
+        # Проверяем, что сгенерировано правильное количество частиц
+        self.assertEqual(len(generated), 1000)
+        self.assertEqual(np.sum(counts), 1000)
         
-        # Проверяем, что энергия соответствует группе
-        self.assertEqual(energy, self.energies[group - 1])
+        # Проверяем, что все энергии из допустимого набора
+        for energy in generated:
+            self.assertIn(energy, energies)
     
-    def test_simulate_n_particles_total_count(self):
-        """Тест общего количества смоделированных частиц"""
-        random.seed(123)
-        n = 1000
-        
-        counts = self.simulator.simulate_n_particles(n)
-        
-        # Проверка общего количества
-        self.assertEqual(sum(counts.values()), n)
-        
-        # Проверка, что каждая группа получила какое-то количество
-        for group in [1, 2, 3]:
-            self.assertTrue(counts[group] > 0)
-    
-    def test_relative_frequencies(self):
-        """Тест относительных частот"""
-        random.seed(456)
-        n = 10000
-        
-        self.simulator.simulate_n_particles(n)
-        frequencies = self.simulator.get_relative_frequencies()
-        
-        # Сумма частот должна быть 1
-        self.assertAlmostEqual(sum(frequencies.values()), 1.0, places=10)
-        
-        # Частоты должны быть близки к вероятностям (статистическая погрешность)
-        for group, prob in zip([1, 2, 3], self.probabilities):
-            freq = frequencies[group]
-            # Проверяем, что частота в пределах 3% от вероятности
-            self.assertAlmostEqual(freq, prob, delta=0.03)
-    
-    def test_consistency_with_theoretical(self):
-        """Тест согласованности с теорией (закон больших чисел)"""
-        random.seed(789)
-        
-        # Малое количество частиц - большое отклонение
-        n_small = 10
-        self.simulator.simulate_n_particles(n_small)
-        small_freq = self.simulator.get_relative_frequencies()
-        
-        # Большое количество частиц - малое отклонение
-        n_large = 100000
-        self.simulator.simulate_n_particles(n_large)
-        large_freq = self.simulator.get_relative_frequencies()
-        
-        # Отклонение должно уменьшаться с ростом N
-        for group in [1, 2, 3]:
-            small_dev = abs(small_freq[group] - self.probabilities[group-1])
-            large_dev = abs(large_freq[group] - self.probabilities[group-1])
-            
-            # Для больших N отклонение должно быть меньше
-            self.assertLess(large_dev, small_dev)
-
-
-class TestEdgeCases(unittest.TestCase):
-    """Тесты граничных случаев"""
-    
-    def test_one_energy_line(self):
-        """Тест с одной энергетической линией"""
-        energies = [100.0]
-        probabilities = [1.0]
-        
-        spectrum = EnergySpectrum(energies, probabilities)
-        simulator = ParticleSimulator(spectrum)
-        
-        counts = simulator.simulate_n_particles(1000)
-        
-        # Все частицы должны быть в группе 1
-        self.assertEqual(counts[1], 1000)
-        
-        # Проверка определения энергии
-        energy, group = spectrum.get_energy_by_random(0.5)
-        self.assertEqual(energy, 100.0)
-        self.assertEqual(group, 1)
-    
-    def test_two_energy_lines(self):
-        """Тест с двумя энергетическими линиями"""
-        energies = [1.5, 2.5]
-        probabilities = [0.3, 0.7]
-        
-        spectrum = EnergySpectrum(energies, probabilities)
-        simulator = ParticleSimulator(spectrum)
-        
-        random.seed(999)
-        counts = simulator.simulate_n_particles(10000)
-        
-        # Проверка накопленных вероятностей
-        cum_probs = spectrum.get_cumulative_probabilities()
-        self.assertAlmostEqual(cum_probs[0], 0.3)
-        self.assertAlmostEqual(cum_probs[1], 1.0)
-        
-        # Проверка частот
-        self.assertAlmostEqual(counts[1] / 10000, 0.3, delta=0.02)
-        self.assertAlmostEqual(counts[2] / 10000, 0.7, delta=0.02)
-    
-    def test_zero_probability(self):
-        """Тест с нулевой вероятностью"""
+    def test_expected_counts(self):
+        """Тест вычисления ожидаемых количеств"""
         energies = [1.0, 2.0, 3.0]
-        probabilities = [0.0, 0.5, 0.5]
+        probabilities = [0.2, 0.3, 0.5]
+        source = ParticleSource(energies, probabilities)
         
-        spectrum = EnergySpectrum(energies, probabilities)
-        simulator = ParticleSimulator(spectrum)
-        
-        random.seed(111)
-        counts = simulator.simulate_n_particles(10000)
-        
-        # Группа с нулевой вероятностью не должна получить частиц
-        self.assertEqual(counts[1], 0)
-        self.assertTrue(counts[2] > 0)
-        self.assertTrue(counts[3] > 0)
+        expected = source.get_expected_counts(1000)
+        np.testing.assert_array_almost_equal(expected, [200, 300, 500])
+
+
+class TestGaussianSpectrum(unittest.TestCase):
+    """Тесты для класса GaussianSpectrum"""
     
-    def test_very_small_probability(self):
-        """Тест с очень маленькой вероятностью"""
-        energies = [1.0, 2.0]
-        probabilities = [0.001, 0.999]
+    def test_initialization(self):
+        """Тест инициализации гауссова спектра"""
+        spectrum = GaussianSpectrum(n_lines=10, mean=50, std=10, energy_range=(0, 100))
         
-        spectrum = EnergySpectrum(energies, probabilities)
-        simulator = ParticleSimulator(spectrum)
+        self.assertEqual(spectrum.n_lines, 10)
+        self.assertEqual(len(spectrum.energies), 10)
+        self.assertEqual(len(spectrum.probabilities), 10)
         
-        # Малое количество частиц - может не попасть в редкую группу
-        counts_small = simulator.simulate_n_particles(100)
+        # Проверка нормализации вероятностей
+        self.assertAlmostEqual(np.sum(spectrum.probabilities), 1.0, places=10)
         
-        # Большое количество - должно попасть
-        counts_large = simulator.simulate_n_particles(10000)
+        # Проверка диапазона энергий
+        self.assertAlmostEqual(spectrum.energies[0], 0)
+        self.assertAlmostEqual(spectrum.energies[-1], 100)
+    
+    def test_gaussian_shape(self):
+        """Тест формы гауссова распределения"""
+        spectrum = GaussianSpectrum(n_lines=100, mean=50, std=10, energy_range=(0, 100))
         
-        # В больших числах редкая группа должна получить ~10 частиц (0.001 * 10000 = 10)
-        self.assertTrue(counts_large[1] > 0)
+        # Находим индекс максимальной вероятности
+        max_prob_index = np.argmax(spectrum.probabilities)
+        
+        # Максимум должен быть около среднего значения
+        self.assertAlmostEqual(spectrum.energies[max_prob_index], 50, delta=10)
+        
+        # Вероятности должны уменьшаться при удалении от среднего
+        mid = len(spectrum.probabilities) // 2
+        # Для гауссова распределения вероятности на краях должны быть меньше, чем в центре
+        self.assertGreater(spectrum.probabilities[mid], spectrum.probabilities[0])
+        self.assertGreater(spectrum.probabilities[mid], spectrum.probabilities[-1])
+    
+    def test_generate_particles_gaussian(self):
+        """Тест генерации частиц с гауссовым распределением"""
+        spectrum = GaussianSpectrum(n_lines=20, mean=50, std=15, energy_range=(0, 100))
+        
+        # Фиксируем seed для воспроизводимости
+        random.seed(42)
+        
+        energies, counts = spectrum.generate_particles(10000)
+        
+        # Проверяем общее количество
+        self.assertEqual(np.sum(counts), 10000)
+        
+        # Вычисляем среднее и стандартное отклонение полученного распределения
+        mean_calculated = np.average(energies, weights=counts)
+        std_calculated = np.sqrt(np.average((energies - mean_calculated)**2, weights=counts))
+        
+        # Проверяем, что параметры близки к заданным (с более широкими допусками)
+        self.assertAlmostEqual(mean_calculated, 50, delta=5)
+        self.assertAlmostEqual(std_calculated, 15, delta=5)
+    
+    def test_expected_counts_gaussian(self):
+        """Тест ожидаемых количеств для гауссова спектра"""
+        spectrum = GaussianSpectrum(n_lines=5, mean=50, std=10, energy_range=(0, 100))
+        
+        expected = spectrum.get_expected_counts(1000)
+        
+        # Проверяем сумму ожидаемых значений
+        self.assertAlmostEqual(np.sum(expected), 1000, places=10)
+        
+        # Проверяем, что ожидаемые значения пропорциональны вероятностям
+        np.testing.assert_array_almost_equal(expected, spectrum.probabilities * 1000)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class TestIntegration(unittest.TestCase):
+    """Интеграционные тесты"""
+    
+    def test_full_simulation_flow_statistical(self):
+        """Тест полного цикла моделирования с статистической проверкой"""
+        # Создаем источник
+        energies = [10, 20, 30, 40]
+        probabilities = [0.1, 0.2, 0.3, 0.4]
+        source = ParticleSource(energies, probabilities)
+        
+        # Генерируем достаточно большое количество частиц для статистической значимости
+        n_particles = 10000
+        random.seed(123)  # фиксируем seed для воспроизводимости
+        
+        generated, counts = source.generate_particles(n_particles)
+        
+        # Проверяем основные соотношения
+        self.assertEqual(len(generated), n_particles)
+        self.assertEqual(np.sum(counts), n_particles)
+        
+        # Проверяем, что сумма вероятностей равна 1
+        self.assertAlmostEqual(np.sum(source.probabilities), 1.0)
+        
+        # Проверяем, что количество сгенерированных частиц для каждой энергии
+        # не превышает общее количество частиц
+        for count in counts:
+            self.assertLessEqual(count, n_particles)
+            self.assertGreaterEqual(count, 0)
+    
+    def test_probability_distribution(self):
+        """Тест соответствия распределения вероятностей"""
+        energies = [10, 20, 30]
+        probabilities = [0.2, 0.3, 0.5]
+        source = ParticleSource(energies, probabilities)
+        
+        n_particles = 100000  # большое число для точной проверки
+        random.seed(42)
+        
+        _, counts = source.generate_particles(n_particles)
+        
+        # Преобразуем абсолютные частоты в относительные
+        relative_frequencies = counts / n_particles
+        
+        # Проверяем, что относительные частоты близки к заданным вероятностям
+        # Используем более широкий допуск для статистических флуктуаций
+        for i, (freq, prob) in enumerate(zip(relative_frequencies, probabilities)):
+            self.assertAlmostEqual(freq, prob, delta=0.01, 
+                                 msg=f"Для энергии {energies[i]} частота {freq:.4f} отличается от вероятности {prob}")
+    
+    def test_cumulative_probabilities(self):
+        """Тест корректности кумулятивных вероятностей"""
+        energies = [1, 2, 3, 4]
+        probabilities = [0.1, 0.2, 0.3, 0.4]
+        source = ParticleSource(energies, probabilities)
+        
+        # Проверяем, что кумулятивные вероятности монотонно возрастают от 0 до 1
+        cum_probs = source.cumulative_probabilities
+        self.assertAlmostEqual(cum_probs[0], probabilities[0])
+        self.assertAlmostEqual(cum_probs[-1], 1.0)
+        
+        for i in range(1, len(cum_probs)):
+            self.assertGreater(cum_probs[i], cum_probs[i-1])
+            self.assertAlmostEqual(cum_probs[i], cum_probs[i-1] + probabilities[i])
+    
+    def test_gaussian_statistics(self):
+        """Тест статистических свойств гауссова распределения"""
+        spectrum = GaussianSpectrum(n_lines=50, mean=50, std=10, energy_range=(0, 100))
+        
+        n_particles = 50000
+        random.seed(123)
+        
+        energies, counts = spectrum.generate_particles(n_particles)
+        
+        # Вычисляем взвешенные статистики
+        weights = counts / n_particles
+        calculated_mean = np.sum(energies * weights)
+        calculated_variance = np.sum(weights * (energies - calculated_mean)**2)
+        calculated_std = np.sqrt(calculated_variance)
+        
+        # Проверяем с широкими допусками
+        self.assertAlmostEqual(calculated_mean, 50, delta=2)
+        self.assertAlmostEqual(calculated_std, 10, delta=2)
+        
+        # Проверяем, что распределение симметрично (примерно)
+        # Сравниваем количество частиц слева и справа от среднего
+        left_count = np.sum(counts[energies < 50])
+        right_count = np.sum(counts[energies > 50])
+        
+        ratio = left_count / right_count if right_count > 0 else 1
+        self.assertAlmostEqual(ratio, 1.0, delta=0.1)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

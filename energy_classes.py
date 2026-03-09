@@ -1,167 +1,80 @@
-import random
-from typing import List, Tuple, Dict
 import numpy as np
+import random
 
-
-class EnergyLine:
-    """Класс, представляющий одну энергетическую линию"""
+class ParticleSource:
+    """Класс для моделирования источника частиц с дискретными энергетическими линиями"""
     
-    def __init__(self, energy: float, probability: float, group_number: int):
-        """
-        Инициализация энергетической линии
-        
-        Args:
-            energy: энергия частиц в данной группе
-            probability: вероятность испускания частицы с данной энергией
-            group_number: порядковый номер группы
-        """
-        self.energy = energy
-        self.probability = probability
-        self.group_number = group_number
-        self.cumulative_probability = 0.0
-    
-    def __repr__(self):
-        return f"EnergyLine(group={self.group_number}, E={self.energy}, P={self.probability})"
-
-
-class EnergySpectrum:
-    """Класс для работы с энергетическим спектром"""
-    
-    def __init__(self, energies: List[float], probabilities: List[float]):
-        """
-        Инициализация энергетического спектра
-        
-        Args:
-            energies: список энергий для каждой группы
-            probabilities: список вероятностей для каждой группы
-            
-        Raises:
-            ValueError: если списки разной длины или вероятности не суммируются в 1
-        """
+    def __init__(self, energies, probabilities):
+        """Инициализация источника частиц"""
         if len(energies) != len(probabilities):
             raise ValueError("Количество энергий должно соответствовать количеству вероятностей")
         
         if abs(sum(probabilities) - 1.0) > 1e-10:
             raise ValueError(f"Сумма вероятностей должна быть равна 1, получено: {sum(probabilities)}")
         
-        self.lines = []
-        cumulative = 0.0
+        self.energies = np.array(energies)
+        self.probabilities = np.array(probabilities)
+        self.cumulative_probabilities = np.cumsum(probabilities)
+    
+    def generate_particles(self, n_particles):
+        """Генерация заданного количества частиц"""
+        generated_energies = []
+        counts = np.zeros(len(self.energies))
         
-        for i, (energy, prob) in enumerate(zip(energies, probabilities), 1):
-            if prob < 0:
-                raise ValueError(f"Вероятность не может быть отрицательной: {prob}")
+        for _ in range(n_particles):
+            r = random.random()  # случайное число от 0 до 1
             
-            line = EnergyLine(energy, prob, i)
-            cumulative += prob
-            line.cumulative_probability = cumulative
-            self.lines.append(line)
+            # Определяем, в какой интервал попало число
+            for i, cum_prob in enumerate(self.cumulative_probabilities):
+                if r < cum_prob:
+                    generated_energies.append(self.energies[i])
+                    counts[i] += 1
+                    break
         
-        self.num_groups = len(self.lines)
+        return generated_energies, counts
     
-    def get_energy_by_random(self, random_value: float) -> Tuple[float, int]:
-        """
-        Определяет энергию по случайному числу
-        
-        Args:
-            random_value: случайное число от 0 до 1
-            
-        Returns:
-            Tuple[float, int]: энергия и номер группы
-            
-        Raises:
-            ValueError: если random_value вне диапазона [0, 1]
-        """
-        if not 0 <= random_value <= 1:
-            raise ValueError(f"Случайное число должно быть в диапазоне [0, 1], получено: {random_value}")
-        
-        for line in self.lines:
-            if random_value < line.cumulative_probability:
-                return line.energy, line.group_number
-        
-        # Если random_value точно равен 1, возвращаем последнюю группу
-        return self.lines[-1].energy, self.lines[-1].group_number
-    
-    def get_cumulative_probabilities(self) -> List[float]:
-        """Возвращает накопленные вероятности"""
-        return [line.cumulative_probability for line in self.lines]
-    
-    def get_probabilities(self) -> List[float]:
-        """Возвращает исходные вероятности"""
-        return [line.probability for line in self.lines]
-    
-    def get_energies(self) -> List[float]:
-        """Возвращает список энергий"""
-        return [line.energy for line in self.lines]
-    
-    def get_group_numbers(self) -> List[int]:
-        """Возвращает номера групп"""
-        return [line.group_number for line in self.lines]
-    
-    def __len__(self):
-        return len(self.lines)
+    def get_expected_counts(self, n_particles):
+        """Возвращает ожидаемое количество частиц для каждой энергии"""
+        return self.probabilities * n_particles
 
 
-class ParticleSimulator:
-    """Класс для моделирования испускания частиц"""
+class GaussianSpectrum:
+    """Класс для моделирования спектра с гауссовым распределением"""
     
-    def __init__(self, spectrum: EnergySpectrum):
-        """
-        Инициализация симулятора
+    def __init__(self, n_lines, mean=50, std=15, energy_range=(0, 100)):
+        """Инициализация гауссова спектра"""
+        self.n_lines = n_lines
+        self.mean = mean
+        self.std = std
+        self.energy_range = energy_range
         
-        Args:
-            spectrum: энергетический спектр источника
-        """
-        self.spectrum = spectrum
-        self.reset()
+        # Генерируем энергии, равномерно распределенные в диапазоне
+        self.energies = np.linspace(energy_range[0], energy_range[1], n_lines)
+        
+        # Вычисляем вероятности по гауссову распределению
+        self.probabilities = self._gaussian_pdf(self.energies, mean, std)
+        # Нормализуем, чтобы сумма вероятностей была равна 1
+        self.probabilities /= np.sum(self.probabilities)
+        
+        self.cumulative_probabilities = np.cumsum(self.probabilities)
     
-    def reset(self):
-        """Сброс счетчиков"""
-        self.counts = {group: 0 for group in self.spectrum.get_group_numbers()}
-        self.energies_count = {}
+    def _gaussian_pdf(self, x, mean, std):
+        """Функция плотности вероятности гауссова распределения"""
+        return np.exp(-0.5 * ((x - mean) / std) ** 2) / (std * np.sqrt(2 * np.pi))
     
-    def simulate_particle(self) -> Tuple[float, int]:
-        """
-        Моделирует испускание одной частицы
+    def generate_particles(self, n_particles):
+        """Генерация частиц с гауссовым распределением"""
+        counts = np.zeros(self.n_lines)
         
-        Returns:
-            Tuple[float, int]: энергия и номер группы частицы
-        """
-        random_value = random.random()
-        energy, group = self.spectrum.get_energy_by_random(random_value)
+        for _ in range(n_particles):
+            r = random.random()
+            for i, cum_prob in enumerate(self.cumulative_probabilities):
+                if r < cum_prob:
+                    counts[i] += 1
+                    break
         
-        self.counts[group] += 1
-        if energy not in self.energies_count:
-            self.energies_count[energy] = 0
-        self.energies_count[energy] += 1
-        
-        return energy, group
+        return self.energies, counts
     
-    def simulate_n_particles(self, n: int) -> Dict[int, int]:
-        """
-        Моделирует испускание N частиц
-        
-        Args:
-            n: количество частиц
-            
-        Returns:
-            Dict[int, int]: словарь с количеством частиц для каждой группы
-        """
-        self.reset()
-        
-        for _ in range(n):
-            self.simulate_particle()
-        
-        return self.counts
-    
-    def get_relative_frequencies(self) -> Dict[int, float]:
-        """
-        Возвращает относительные частоты для каждой группы
-        
-        Returns:
-            Dict[int, float]: словарь с относительными частотами
-        """
-        total = sum(self.counts.values())
-        if total == 0:
-            return {group: 0.0 for group in self.counts}
-        
-        return {group: count / total for group, count in self.counts.items()}
+    def get_expected_counts(self, n_particles):
+        """Возвращает ожидаемое количество частиц для каждой энергии"""
+        return self.probabilities * n_particles
